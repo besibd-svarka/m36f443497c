@@ -1,0 +1,38 @@
+name: wpa-audit
+on:
+  workflow_dispatch:
+jobs:
+  crack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq hashcat pocl-opencl-icd ocl-icd-libopencl1
+          hashcat --version
+          ls /etc/OpenCL/vendors/ || true
+      - name: Prep
+        run: |
+          gunzip -c rockyou.txt.gz > rockyou.txt
+          split -d -n l/20 rockyou.txt rk_
+          ls -la rk_* | head -3
+      - name: Dictionary shard
+        run: |
+          S=$(printf "%02d" ${{ matrix.shard }})
+          hashcat -m 22000 -a 0 wpa.22000 rk_$S --potfile-path pot --quiet || true
+          hashcat -m 22000 --show wpa.22000 --potfile-path pot || true
+      - name: Mask 8-digit shard
+        run: |
+          S=${{ matrix.shard }}
+          SKIP=$((S*5000000))
+          echo "mask shard $S skip $SKIP"
+          hashcat -m 22000 -a 3 wpa.22000 '?d?d?d?d?d?d?d?d' --skip $SKIP --limit 5000000 --potfile-path pot --quiet || true
+          FOUND=$(hashcat -m 22000 --show wpa.22000 --potfile-path pot | head -1 || true)
+          echo "FOUND[$S]: $FOUND"
+          if [ -n "$FOUND" ]; then echo "::error::CRACKED $FOUND"; fi
